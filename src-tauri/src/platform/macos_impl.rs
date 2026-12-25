@@ -18,7 +18,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void, CStr};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -442,19 +441,19 @@ pub fn on_inline_window_focused(window: &tauri::Window) {
 
     let app = sh.app.clone();
     let store = sh.store.clone();
-    std::thread::spawn(move || {
-        if target_hwnd > 0 {
-            restore_target_focus(target_hwnd);
+    if is_right {
+        let has_snap = !store.snapshot_original_draft.read().unwrap().is_empty();
+        if has_snap {
+            let _ = app.emit("restore-original", ());
+        } else if target_hwnd > 0 {
+            std::thread::spawn(move || restore_target_focus(target_hwnd));
         }
-        if is_right {
-            let has_snap = !store.snapshot_original_draft.read().unwrap().is_empty();
-            if has_snap {
-                let _ = app.emit("restore-original", ());
-            }
-        } else if !*store.is_busy.read().unwrap() {
-            let _ = app.emit("trigger-enhance", ());
-        }
-    });
+    } else if !*store.is_busy.read().unwrap() {
+        // Trigger enhance directly; capture_draft_from_target handles restore_target_focus cleanly without thread races!
+        let _ = app.emit("trigger-enhance", ());
+    } else if target_hwnd > 0 {
+        std::thread::spawn(move || restore_target_focus(target_hwnd));
+    }
 }
 
 pub fn setup_inline_window(app: &AppHandle, inline_win: &WebviewWindow, store: Arc<RuntimeStore>) {
@@ -768,7 +767,7 @@ fn find_best_band_slot(
     let mut clusters: Vec<(f64, f64, f64, bool)> = Vec::new();
     for (l, r, cy, is_btn) in sorted {
         if let Some(last) = clusters.last_mut() {
-            if l <= last.1 + 10.0 {
+            if l <= last.1 + 16.0 {
                 if r > last.1 {
                     last.1 = r;
                 }
@@ -782,8 +781,9 @@ fn find_best_band_slot(
         clusters.push((l, r, cy, is_btn));
     }
 
-    let min_gap = SLOT_SIZE_PT + 4.0;
-    let ideal_gap = SLOT_SIZE_PT + 8.0;
+    // Note: inline.html centers a 16x16 SVG inside a 36x36 transparent window (10px transparent margin per side),
+    // so snapping `sx = gap_r - SLOT_SIZE_PT + 4.0` yields a crisp ~12px visual glyph gap next to the right cluster!
+    let min_gap = SLOT_SIZE_PT - 2.0;
 
     // 1. Prefer the rightmost inter-cluster gap that fits SLOT_SIZE_PT
     for pair in clusters.windows(2).rev() {
@@ -791,11 +791,7 @@ fn find_best_band_slot(
         let gap_r = pair[1].0;
         let gap_w = gap_r - gap_l;
         if gap_w >= min_gap {
-            let sx = if gap_w >= ideal_gap {
-                gap_r - SLOT_SIZE_PT - 4.0
-            } else {
-                gap_l + (gap_w - SLOT_SIZE_PT) * 0.5
-            };
+            let sx = (gap_r - SLOT_SIZE_PT + 4.0).max(gap_l - 2.0);
             let cy = pair[1].2;
             return Some((sx, cy - SLOT_SIZE_PT * 0.5));
         }
@@ -804,13 +800,13 @@ fn find_best_band_slot(
     // 2. All controls on right half -> place immediately to the left of the first control
     let first = clusters[0];
     if first.0 - band_left >= min_gap {
-        return Some((first.0 - SLOT_SIZE_PT - 4.0, first.2 - SLOT_SIZE_PT * 0.5));
+        return Some(((first.0 - SLOT_SIZE_PT + 4.0).max(band_left), first.2 - SLOT_SIZE_PT * 0.5));
     }
 
     // 3. All controls on left half -> place near the right edge of the band
     let last = clusters[clusters.len() - 1];
     if band_right - last.1 >= min_gap {
-        return Some((band_right - SLOT_SIZE_PT - 4.0, last.2 - SLOT_SIZE_PT * 0.5));
+        return Some((band_right - SLOT_SIZE_PT, last.2 - SLOT_SIZE_PT * 0.5));
     }
 
     None
@@ -914,11 +910,11 @@ fn query_focused_ax_input(pid: i32) -> Option<FocusedAxInputInfo> {
         let focused = target_el?;
         let in_web_area = ax_has_web_area_ancestor(focused);
         let bounds = ax_copy_rect(focused).filter(|(_, _, w, h)| *w >= 60.0 && *h >= 16.0);
-        let native_value = if !in_web_area {
-            ax_copy_string_attr(focused, "AXValue")
-        } else {
-            None
-        };
+        let placeholder = ax_copy_string_attr(focused, "AXPlaceholderValue").unwrap_or_default();
+        let native_value = ax_copy_string_attr(focused, "AXValue").filter(|v| {
+            let t = v.trim();
+            !t.is_empty() && (placeholder.is_empty() || t != placeholder.trim())
+        });
 
         CFRelease(focused);
         Some(FocusedAxInputInfo {
@@ -1016,7 +1012,7 @@ fn probe_composer_and_toolbar_slot(
 
                 while let Some((node, depth)) = stack.pop() {
                     visited += 1;
-                    if visited > 1100 {
+                    if visited > 2800 {
                         CFRelease(node);
                         for (rem, _) in stack.drain(..) {
                             CFRelease(rem);
@@ -1046,10 +1042,10 @@ fn probe_composer_and_toolbar_slot(
 
                     if !prune_subtree {
                         if let Some((rx, ry, rw, rh)) = rect_opt {
-                            // Collect toolbar buttons / popups + icon-sized SVG/Image/Progress indicators
+                            // Collect toolbar buttons / popups + icon-sized Image/Progress indicators
                             let is_icon_indicator = matches!(
                                 role.as_str(),
-                                "AXImage" | "AXProgressIndicator" | "AXGroup"
+                                "AXImage" | "AXProgressIndicator"
                             ) && (16.0..=42.0).contains(&rw)
                                 && (16.0..=40.0).contains(&rh);
                             let is_toolbar_widget = is_icon_indicator
@@ -1118,7 +1114,7 @@ fn probe_composer_and_toolbar_slot(
                                     | "AXMenu"
                                     | "AXMenuBar"
                             );
-                        if !is_leaf_or_list && depth < 34 {
+                        if !is_leaf_or_list && depth < 64 {
                             let children = ax_copy_children(node);
                             // Push in forward order -> LIFO stack pops LAST child first!
                             for ch in children {
@@ -1161,9 +1157,10 @@ fn probe_composer_and_toolbar_slot(
         }
         let cy = (bt + bb) * 0.5;
 
-        let on_inline_pill = ih <= 72.0
+        let on_inline_pill = ih <= 260.0
+            && (ih <= 72.0 || bl < ir_left - 4.0 || br > ir_right + 4.0)
             && bt >= ir_top - 14.0
-            && bb <= ir_bottom + 14.0
+            && bb <= ir_bottom + 18.0
             && bl >= ir_left - 64.0
             && br <= ir_right + 140.0;
 
@@ -1190,23 +1187,6 @@ fn probe_composer_and_toolbar_slot(
     } else {
         ir_right - 38.0
     };
-
-    // Antigravity renders an aria-hidden circular context-usage gauge ~34px left of its right Turbo preset selector
-    if proc_name.to_lowercase().starts_with("antigravity") {
-        if let Some(min_right_l) = bottom_widgets
-            .iter()
-            .filter(|(l, _, _, _)| *l > ir_left + iw * 0.55)
-            .map(|(l, _, _, _)| *l)
-            .reduce(f64::min)
-        {
-            let cy = bottom_widgets
-                .iter()
-                .find(|(l, _, _, _)| (*l - min_right_l).abs() < 1.0)
-                .map(|(_, _, c, _)| *c)
-                .unwrap_or(ir_bottom + 18.0);
-            bottom_widgets.push((min_right_l - 38.0, min_right_l - 6.0, cy, false));
-        }
-    }
 
     let bottom_slot = find_best_band_slot(&bottom_widgets, ir_left - 16.0, bottom_band_right);
     let inline_slot = find_best_band_slot(&inline_widgets, ir_left - 24.0, ir_right + 140.0);
@@ -1237,15 +1217,27 @@ fn get_or_probe_slot(
     win_rect: (i32, i32, i32, i32),
 ) -> MacSlotCache {
     let cache_lock = MAC_SLOT_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut prev_valid: Option<MacSlotCache> = None;
     if let Ok(guard) = cache_lock.lock() {
         if let Some(prev) = guard.get(&pid) {
-            if prev.win_rect == win_rect && prev.last_probed.elapsed() < Duration::from_millis(260) {
+            if prev.win_rect == win_rect && prev.last_probed.elapsed() < Duration::from_millis(240) {
                 return prev.clone();
+            }
+            if prev.found_composer && prev.win_rect == win_rect && prev.last_probed.elapsed() < Duration::from_secs(3) {
+                prev_valid = Some(prev.clone());
             }
         }
     }
 
-    let fresh = probe_composer_and_toolbar_slot(pid, proc_name, win_rect);
+    let mut fresh = probe_composer_and_toolbar_slot(pid, proc_name, win_rect);
+    // Keep last known composer_rect across transient Electron DOM re-renders so focus recovery never drops!
+    if !fresh.found_composer {
+        if let Some(pv) = prev_valid {
+            if fresh.composer_rect.is_none() {
+                fresh.composer_rect = pv.composer_rect;
+            }
+        }
+    }
     if let Ok(mut guard) = cache_lock.lock() {
         guard.insert(pid, fresh.clone());
     }
@@ -1490,84 +1482,302 @@ pub fn restore_target_focus(target_hwnd: isize) {
         }
     });
 
-    for _ in 0..22 {
-        std::thread::sleep(Duration::from_millis(12));
+    for _ in 0..28 {
+        std::thread::sleep(Duration::from_millis(14));
         if query_frontmost_app_meta()
             .map(|(fp, _, _, _, _)| fp == pid)
             .unwrap_or(false)
         {
-            std::thread::sleep(Duration::from_millis(25));
+            // Give Electron / Chromium RenderWidgetHostViewCocoa time to regain key-responder focus
+            std::thread::sleep(Duration::from_millis(65));
             break;
         }
     }
 }
 
-/// Ensures the target app's composer `<textarea>` holds keyboard focus before Cmd+A/C/V,
-/// even if the user clicked the SparkIn star while focus was on a chat message above!
-fn ensure_composer_focused(pid: i32) {
-    if query_focused_ax_input(pid).is_some() {
-        return;
-    }
-    let cached_rect = MAC_SLOT_CACHE
+fn cached_composer_rect_for(pid: i32) -> Option<(f64, f64, f64, f64)> {
+    MAC_SLOT_CACHE
         .get()
         .and_then(|l| l.lock().ok())
-        .and_then(|m| m.get(&pid).and_then(|s| s.composer_rect));
+        .and_then(|m| m.get(&pid).and_then(|s| s.composer_rect))
+}
 
-    if let Some((cx, cy, cw, ch)) = cached_rect {
-        let click_pt = CGPoint {
-            x: cx + (cw * 0.25).clamp(18.0, 120.0),
-            y: cy + (ch * 0.5).clamp(10.0, 24.0),
-        };
-        unsafe {
-            let src = CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE);
-            let down = CGEventCreateMouseEvent(
-                src,
-                K_CG_EVENT_LEFT_MOUSE_DOWN,
-                click_pt,
-                K_CG_MOUSE_BUTTON_LEFT,
-            );
-            let up = CGEventCreateMouseEvent(
-                src,
-                K_CG_EVENT_LEFT_MOUSE_UP,
-                click_pt,
-                K_CG_MOUSE_BUTTON_LEFT,
-            );
-            if !down.is_null() {
-                CGEventSetFlags(down, 0);
-                CGEventPost(K_CG_HID_EVENT_TAP, down);
-                CFRelease(down);
+fn rect_matches_composer(
+    bounds: (f64, f64, f64, f64),
+    expected: Option<(f64, f64, f64, f64)>,
+) -> bool {
+    let Some((cx, cy, cw, ch)) = expected else {
+        return true;
+    };
+    let (fx, fy, fw, fh) = bounds;
+    let overlap_x = fx < (cx + cw + 40.0) && (fx + fw) > (cx - 40.0);
+    let overlap_y = fy < (cy + ch + 48.0) && (fy + fh) > (cy - 48.0);
+    overlap_x && overlap_y
+}
+
+fn is_composer_currently_focused(pid: i32, expected: Option<(f64, f64, f64, f64)>) -> bool {
+    if let Some(foc) = query_focused_ax_input(pid) {
+        if let Some(b) = foc.bounds {
+            return rect_matches_composer(b, expected);
+        }
+        return expected.is_none();
+    }
+    false
+}
+
+/// Locate the composer `AXUIElement` matching `composer_rect` (returns a retained `AXUIElementRef`).
+unsafe fn find_composer_ax_element(
+    pid: i32,
+    expected: (f64, f64, f64, f64),
+) -> Option<AXUIElementRef> {
+    if !ax_is_trusted(false) {
+        return None;
+    }
+    let (win_rect, _) = query_front_window_for_pid(pid)?;
+    let (wx, wy, ww, wh) = win_rect;
+    let (_cx, cy, _cw, _ch) = expected;
+
+    let app_el = AXUIElementCreateApplication(pid);
+    if app_el.is_null() {
+        return None;
+    }
+    ensure_manual_accessibility(pid, app_el);
+    let Some(win_el) = select_ax_window_for_bounds(app_el, win_rect) else {
+        CFRelease(app_el);
+        return None;
+    };
+
+    let scan_min_y = (cy - 64.0).max((wy + 24) as f64);
+    let scan_max_y = (wy + wh + 24) as f64;
+
+    let mut stack: Vec<(AXUIElementRef, u16)> = vec![(win_el, 0)];
+    let mut visited: usize = 0;
+    let mut found: Option<AXUIElementRef> = None;
+
+    while let Some((node, depth)) = stack.pop() {
+        visited += 1;
+        if visited > 2800 {
+            CFRelease(node);
+            for (rem, _) in stack.drain(..) {
+                CFRelease(rem);
             }
-            std::thread::sleep(Duration::from_millis(12));
-            if !up.is_null() {
-                CGEventSetFlags(up, 0);
-                CGEventPost(K_CG_HID_EVENT_TAP, up);
-                CFRelease(up);
-            }
-            if !src.is_null() {
-                CFRelease(src);
+            break;
+        }
+
+        let role = ax_copy_string_attr(node, "AXRole").unwrap_or_default();
+        let rect_opt = ax_copy_rect(node);
+
+        let mut prune = false;
+        if depth >= 1 {
+            if let Some((rx, ry, rw, rh)) = rect_opt {
+                if rw > 4.0 && rh > 4.0 {
+                    let out_h = (rx + rw) < (wx - 24) as f64 || rx > (wx + ww + 24) as f64;
+                    let out_v = (ry + rh) < scan_min_y || ry > scan_max_y;
+                    if out_h || out_v {
+                        prune = true;
+                    }
+                }
             }
         }
-        std::thread::sleep(Duration::from_millis(45));
+
+        if !prune {
+            if matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
+                if let Some(b) = rect_opt {
+                    if b.2 >= 160.0 && rect_matches_composer(b, Some(expected)) {
+                        found = Some(node);
+                        for (rem, _) in stack.drain(..) {
+                            CFRelease(rem);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            let is_small_btn = matches!(
+                role.as_str(),
+                "AXButton" | "AXPopUpButton" | "AXMenuButton"
+            ) && rect_opt
+                .map(|(_, _, rw, rh)| rw <= 300.0 && rh <= 56.0)
+                .unwrap_or(true);
+            let is_leaf_or_list = is_small_btn
+                || matches!(
+                    role.as_str(),
+                    "AXStaticText"
+                        | "AXImage"
+                        | "AXTextArea"
+                        | "AXTextField"
+                        | "AXTable"
+                        | "AXOutline"
+                        | "AXMenu"
+                        | "AXMenuBar"
+                );
+            if !is_leaf_or_list && depth < 64 {
+                let children = ax_copy_children(node);
+                for ch in children {
+                    stack.push((ch, depth + 1));
+                }
+            }
+        }
+
+        CFRelease(node);
+    }
+
+    CFRelease(app_el);
+    found
+}
+
+/// Fast, non-destructive AXValue read scoped to the target composer (works on Electron/Chromium & Cocoa!).
+fn read_composer_ax_text(pid: i32) -> Option<String> {
+    if !ax_is_trusted(false) {
+        return None;
+    }
+    let expected = cached_composer_rect_for(pid);
+    if let Some(foc) = query_focused_ax_input(pid) {
+        let matches = foc
+            .bounds
+            .map(|b| rect_matches_composer(b, expected))
+            .unwrap_or(expected.is_none());
+        if matches {
+            if let Some(val) = foc.native_value {
+                if !val.trim().is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+
+    if let Some(rect) = expected {
+        unsafe {
+            if let Some(comp_el) = find_composer_ax_element(pid, rect) {
+                let placeholder =
+                    ax_copy_string_attr(comp_el, "AXPlaceholderValue").unwrap_or_default();
+                let val = ax_copy_string_attr(comp_el, "AXValue").filter(|v| {
+                    let t = v.trim();
+                    !t.is_empty() && (placeholder.is_empty() || t != placeholder.trim())
+                });
+                CFRelease(comp_el);
+                if val.is_some() {
+                    return val;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn post_click_inside_rect(rect: (f64, f64, f64, f64)) {
+    let (cx, cy, cw, ch) = rect;
+    let click_pt = CGPoint {
+        x: cx + (cw * 0.18).clamp(22.0, 96.0),
+        y: cy + (ch * 0.5).clamp(10.0, 22.0),
+    };
+    unsafe {
+        let src = CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE);
+        let down = CGEventCreateMouseEvent(
+            src,
+            K_CG_EVENT_LEFT_MOUSE_DOWN,
+            click_pt,
+            K_CG_MOUSE_BUTTON_LEFT,
+        );
+        let up = CGEventCreateMouseEvent(
+            src,
+            K_CG_EVENT_LEFT_MOUSE_UP,
+            click_pt,
+            K_CG_MOUSE_BUTTON_LEFT,
+        );
+        if !down.is_null() {
+            CGEventSetFlags(down, 0);
+            CGEventPost(K_CG_HID_EVENT_TAP, down);
+            CFRelease(down);
+        }
+        std::thread::sleep(Duration::from_millis(16));
+        if !up.is_null() {
+            CGEventSetFlags(up, 0);
+            CGEventPost(K_CG_HID_EVENT_TAP, up);
+            CFRelease(up);
+        }
+        if !src.is_null() {
+            CFRelease(src);
+        }
+    }
+}
+
+/// Ensures the target app's composer `<textarea>` (NOT a code editor pane!) holds keyboard focus before Cmd+A/C/V.
+fn ensure_composer_focused(pid: i32, force_click: bool) {
+    let cached_rect = cached_composer_rect_for(pid);
+    if !force_click && is_composer_currently_focused(pid, cached_rect) {
+        return;
+    }
+
+    if let Some(rect) = cached_rect {
+        // 1. Try clean AXFocused=true directly on the composer AXTextArea first
+        if !force_click {
+            unsafe {
+                if let Some(comp_el) = find_composer_ax_element(pid, rect) {
+                    let attr = cfstr("AXFocused");
+                    let _ = AXUIElementSetAttributeValue(comp_el, attr, kCFBooleanTrue);
+                    CFRelease(attr);
+                    CFRelease(comp_el);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            if is_composer_currently_focused(pid, Some(rect)) {
+                return;
+            }
+        }
+
+        // 2. Fallback: synthesize a private-source click inside the composer box and wait for renderer focus
+        post_click_inside_rect(rect);
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(18));
+            if is_composer_currently_focused(pid, Some(rect)) {
+                std::thread::sleep(Duration::from_millis(20));
+                break;
+            }
+        }
     }
 }
 
 fn post_shortcut_key(keycode: u16, cmd_down: bool) {
+    const VK_COMMAND: u16 = 0x37;
     unsafe {
         let src = CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE);
+        let flags = if cmd_down { K_CG_EVENT_FLAG_MASK_COMMAND } else { 0 };
+
+        if cmd_down {
+            let cmd_d = CGEventCreateKeyboardEvent(src, VK_COMMAND, true);
+            if !cmd_d.is_null() {
+                CGEventSetFlags(cmd_d, K_CG_EVENT_FLAG_MASK_COMMAND);
+                CGEventPost(K_CG_HID_EVENT_TAP, cmd_d);
+                CFRelease(cmd_d);
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+
         let ev_down = CGEventCreateKeyboardEvent(src, keycode, true);
         let ev_up = CGEventCreateKeyboardEvent(src, keycode, false);
-        let flags = if cmd_down { K_CG_EVENT_FLAG_MASK_COMMAND } else { 0 };
         if !ev_down.is_null() {
             CGEventSetFlags(ev_down, flags);
             CGEventPost(K_CG_HID_EVENT_TAP, ev_down);
             CFRelease(ev_down);
         }
-        std::thread::sleep(Duration::from_millis(12));
+        std::thread::sleep(Duration::from_millis(14));
         if !ev_up.is_null() {
             CGEventSetFlags(ev_up, flags);
             CGEventPost(K_CG_HID_EVENT_TAP, ev_up);
             CFRelease(ev_up);
         }
+
+        if cmd_down {
+            std::thread::sleep(Duration::from_millis(8));
+            let cmd_u = CGEventCreateKeyboardEvent(src, VK_COMMAND, false);
+            if !cmd_u.is_null() {
+                CGEventSetFlags(cmd_u, 0);
+                CGEventPost(K_CG_HID_EVENT_TAP, cmd_u);
+                CFRelease(cmd_u);
+            }
+        }
+
         if !src.is_null() {
             CFRelease(src);
         }
@@ -1578,6 +1788,7 @@ fn try_write_ax_value_direct(pid: i32, new_text: &str) -> bool {
     if !ax_is_trusted(false) {
         return false;
     }
+    let expected = cached_composer_rect_for(pid);
     unsafe {
         let app_el = AXUIElementCreateApplication(pid);
         if app_el.is_null() {
@@ -1591,7 +1802,10 @@ fn try_write_ax_value_direct(pid: i32, new_text: &str) -> bool {
 
         let role = ax_copy_string_attr(focused, "AXRole").unwrap_or_default();
         let is_text = matches!(role.as_str(), "AXTextArea" | "AXTextField");
-        if !is_text || ax_has_web_area_ancestor(focused) {
+        let in_composer = ax_copy_rect(focused)
+            .map(|b| rect_matches_composer(b, expected))
+            .unwrap_or(expected.is_none());
+        if !is_text || !in_composer || ax_has_web_area_ancestor(focused) {
             CFRelease(focused);
             return false;
         }
@@ -1642,36 +1856,49 @@ pub fn capture_draft_from_target(target_hwnd: isize) -> Result<String, String> {
         return Err("请在 macOS「系统设置 → 隐私与安全性 → 辅助功能」中允许 SparkIn".into());
     }
 
-    restore_target_focus(target_hwnd);
-    ensure_composer_focused(pid);
+    // 1. Fast non-destructive AXValue read directly from the composer (works instantly on Antigravity / Electron & Cocoa!)
+    if let Some(ax_text) = read_composer_ax_text(pid) {
+        restore_target_focus(target_hwnd);
+        return Ok(ax_text);
+    }
 
-    if let Some(ax_info) = query_focused_ax_input(pid) {
-        if !ax_info.in_web_area {
-            if let Some(val) = ax_info.native_value {
-                if !val.trim().is_empty() {
-                    return Ok(val);
-                }
+    restore_target_focus(target_hwnd);
+    ensure_composer_focused(pid, false);
+
+    if let Some(ax_text) = read_composer_ax_text(pid) {
+        return Ok(ax_text);
+    }
+
+    // 2. Clipboard copy fallback with pasteboard polling & 1 automatic retry for custom non-AX editors
+    let prev = read_pbpaste();
+    for attempt in 0..2 {
+        let _ = write_pbcopy("__SI_EMPTY__");
+        if attempt == 1 {
+            ensure_composer_focused(pid, true);
+        }
+        post_shortcut_key(VK_ANSI_A, true);
+        std::thread::sleep(Duration::from_millis(55));
+        post_shortcut_key(VK_ANSI_C, true);
+
+        let mut cur = String::from("__SI_EMPTY__");
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(26));
+            let polled = read_pbpaste();
+            if polled != "__SI_EMPTY__" && !polled.trim().is_empty() {
+                cur = polled;
+                break;
             }
+        }
+        post_shortcut_key(VK_RIGHT_ARROW, false);
+
+        if cur != "__SI_EMPTY__" && !cur.trim().is_empty() {
+            let _ = write_pbcopy(&prev);
+            return Ok(cur);
         }
     }
 
-    let prev = read_pbpaste();
-    let _ = write_pbcopy("__SI_EMPTY__");
-
-    post_shortcut_key(VK_ANSI_A, true);
-    std::thread::sleep(Duration::from_millis(38));
-    post_shortcut_key(VK_ANSI_C, true);
-    std::thread::sleep(Duration::from_millis(45));
-    post_shortcut_key(VK_RIGHT_ARROW, false);
-    std::thread::sleep(Duration::from_millis(75));
-
-    let cur = read_pbpaste();
     let _ = write_pbcopy(&prev);
-
-    if cur.trim().is_empty() || cur == "__SI_EMPTY__" {
-        return Err("输入框为空".into());
-    }
-    Ok(cur)
+    Err("输入框为空".into())
 }
 
 pub fn write_text_in_place(target_hwnd: isize, new_text: &str) -> Result<(), String> {
@@ -1686,7 +1913,7 @@ pub fn write_text_in_place(target_hwnd: isize, new_text: &str) -> Result<(), Str
     }
 
     restore_target_focus(target_hwnd);
-    ensure_composer_focused(pid);
+    ensure_composer_focused(pid, false);
 
     if try_write_ax_value_direct(pid, new_text) {
         return Ok(());
@@ -1695,14 +1922,30 @@ pub fn write_text_in_place(target_hwnd: isize, new_text: &str) -> Result<(), Str
     let prev = read_pbpaste();
     write_pbcopy(new_text)?;
 
-    post_shortcut_key(VK_ANSI_A, true);
-    std::thread::sleep(Duration::from_millis(40));
-    post_shortcut_key(VK_ANSI_V, true);
+    for attempt in 0..2 {
+        if attempt == 1 {
+            restore_target_focus(target_hwnd);
+            ensure_composer_focused(pid, true);
+        }
+        post_shortcut_key(VK_ANSI_A, true);
+        std::thread::sleep(Duration::from_millis(60));
+        post_shortcut_key(VK_ANSI_V, true);
+        std::thread::sleep(Duration::from_millis(115));
+
+        // Verify via AXValue readback on Electron/Chromium composer; retry once if paste was dropped!
+        if let Some(after) = read_composer_ax_text(pid) {
+            if after.trim() == new_text.trim() {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
 
     let prev_owned = prev;
     if !prev_owned.is_empty() {
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(750));
+            std::thread::sleep(Duration::from_millis(950));
             let _ = write_pbcopy(&prev_owned);
         });
     }
@@ -1714,27 +1957,62 @@ pub fn read_current_input_fast(target_hwnd: isize) -> Option<String> {
     if pid <= 0 {
         return None;
     }
-    query_focused_ax_input(pid).and_then(|info| info.native_value)
+    read_composer_ax_text(pid)
 }
 
-fn read_pbpaste() -> String {
-    Command::new("pbpaste")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-        .unwrap_or_default()
-}
-
-fn write_pbcopy(s: &str) -> Result<(), String> {
-    use std::io::Write;
-    let mut child = Command::new("pbcopy")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(s.as_bytes());
+unsafe fn nsstring_from_str(s: &str) -> *mut Object {
+    const NS_UTF8_STRING_ENCODING: usize = 4;
+    let alloc: *mut Object = msg_send![class!(NSString), alloc];
+    if alloc.is_null() {
+        return std::ptr::null_mut();
     }
-    let _ = child.wait();
-    Ok(())
+    let ns: *mut Object = msg_send![
+        alloc,
+        initWithBytes: s.as_ptr() as *const c_void
+        length: s.len()
+        encoding: NS_UTF8_STRING_ENCODING
+    ];
+    if ns.is_null() {
+        return std::ptr::null_mut();
+    }
+    msg_send![ns, autorelease]
+}
+
+/// Native Objective-C NSPasteboard UTF-8 reader (immune to LaunchServices GUI empty `LANG` locale!).
+fn read_pbpaste() -> String {
+    autoreleasepool(|| unsafe {
+        let pb: *mut Object = msg_send![class!(NSPasteboard), generalPasteboard];
+        if pb.is_null() {
+            return String::new();
+        }
+        let utf8_type = nsstring_from_str("public.utf8-plain-text");
+        if utf8_type.is_null() {
+            return String::new();
+        }
+        let ns_val: *mut Object = msg_send![pb, stringForType: utf8_type];
+        nsstring_to_string(ns_val)
+    })
+}
+
+/// Native Objective-C NSPasteboard UTF-8 writer (immune to LaunchServices GUI `pbcopy` C-locale truncation!).
+fn write_pbcopy(s: &str) -> Result<(), String> {
+    autoreleasepool(|| unsafe {
+        let pb: *mut Object = msg_send![class!(NSPasteboard), generalPasteboard];
+        if pb.is_null() {
+            return Err("无法访问系统剪贴板".into());
+        }
+        let _: isize = msg_send![pb, clearContents];
+        let ns_str = nsstring_from_str(s);
+        let utf8_type = nsstring_from_str("public.utf8-plain-text");
+        if ns_str.is_null() || utf8_type.is_null() {
+            return Err("构造 UTF-8 剪贴板文本失败".into());
+        }
+        let ok: BOOL = msg_send![pb, setString: ns_str forType: utf8_type];
+        if ok == NO {
+            return Err("写入系统剪贴板失败".into());
+        }
+        Ok(())
+    })
 }
 
 fn plist_path() -> PathBuf {

@@ -479,6 +479,8 @@ fn run_inline_enhance_flow(app: AppHandle, store: Arc<RuntimeStore>) {
             return;
         }
         let theme = store.config.read().unwrap().icon_color_theme.clone();
+        // Switch inline sparkle to rotating loader immediately upon click/hotkey!
+        platform::update_inline_overlay_visual(&app, "running", &theme);
 
         let cap_res = tokio::task::spawn_blocking(move || {
             let scene = platform::inspect_target_scene(target_hwnd);
@@ -501,6 +503,8 @@ fn run_inline_enhance_flow(app: AppHandle, store: Arc<RuntimeStore>) {
 
         let trimmed = captured.trim().to_string();
         if trimmed.is_empty() {
+            let cur_th = store.config.read().unwrap().icon_color_theme.clone();
+            platform::update_inline_overlay_visual(&app, "idle", &cur_th);
             return;
         }
 

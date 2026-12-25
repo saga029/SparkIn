@@ -18,6 +18,7 @@
     align-items: center;
     justify-content: center;
     background: transparent !important;
+    cursor: pointer;
   }
   svg {
     width: 16px;
@@ -36,7 +37,7 @@
 </style>
 </head>
 <body>
-  <div class="slot" onmousedown="onSlotMouseDown(event)" onclick="onNativeFallbackClick()" oncontextmenu="onSlotContextMenu(event)">
+  <div class="slot" onmousedown="onSlotMouseDown(event)" oncontextmenu="event.preventDefault()">
     <svg viewBox="0 0 24 24">
       <defs>
         <linearGradient id="grad-violet" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -95,44 +96,52 @@
       chk.classList.toggle('hidden', currentState !== 'success');
     }
 
-    let lastTriggerTs = 0;
-    function fireTriggerOnce() {
-      const now = Date.now();
-      if (now - lastTriggerTs < 350) return;
-      lastTriggerTs = now;
+    window.__applyInlineState = function(state, theme) {
+      if (theme) currentTheme = theme;
+      if (state) currentState = state;
+      paint();
+    };
+
+    function onSlotMouseDown(ev) {
+      const isRight = ev.button === 2 || (ev.button === 0 && ev.ctrlKey);
+      if (isRight) {
+        if (window.__TAURI__ && window.__TAURI__.event) {
+          window.__TAURI__.event.emit('restore-original');
+        }
+        return;
+      }
+      if (currentState !== 'running') {
+        currentState = 'running';
+        paint();
+      }
       if (window.__TAURI__ && window.__TAURI__.event) {
         window.__TAURI__.event.emit('trigger-enhance');
       }
     }
-    function onSlotMouseDown(e) {
-      if (e && e.button === 0) {
-        fireTriggerOnce();
-      } else if (e && e.button === 2) {
-        e.preventDefault();
-        if (window.__TAURI__ && window.__TAURI__.event) {
-          window.__TAURI__.event.emit('restore-original');
-        }
+
+    function bindTauriEvents() {
+      if (!window.__TAURI__) return;
+      const handleState = (ev) => {
+        const p = (ev && ev.payload) || {};
+        window.__applyInlineState(p.state, p.theme);
+      };
+      if (window.__TAURI__.event && window.__TAURI__.event.listen) {
+        window.__TAURI__.event.listen('inline-state', handleState);
+        window.__TAURI__.event.listen('inline-theme', (ev) => {
+          window.__applyInlineState(null, ev.payload || 'violet');
+        });
+      }
+      if (window.__TAURI__.webviewWindow && window.__TAURI__.webviewWindow.getCurrentWebviewWindow) {
+        try {
+          const curWin = window.__TAURI__.webviewWindow.getCurrentWebviewWindow();
+          if (curWin && curWin.listen) {
+            curWin.listen('inline-state', handleState);
+          }
+        } catch (_) {}
       }
     }
-    function onNativeFallbackClick() {
-      fireTriggerOnce();
-    }
-    function onSlotContextMenu(e) {
-      if (e) e.preventDefault();
-    }
 
-    if (window.__TAURI__ && window.__TAURI__.event) {
-      window.__TAURI__.event.listen('inline-state', (ev) => {
-        const p = ev.payload || {};
-        if (p.theme) currentTheme = p.theme;
-        if (p.state) currentState = p.state;
-        paint();
-      });
-      window.__TAURI__.event.listen('inline-theme', (ev) => {
-        currentTheme = ev.payload || 'violet';
-        paint();
-      });
-    }
+    bindTauriEvents();
   </script>
 </body>
 </html>

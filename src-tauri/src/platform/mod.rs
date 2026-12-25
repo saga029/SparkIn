@@ -138,11 +138,22 @@ pub fn update_inline_overlay_visual(app: &AppHandle, state: &str, theme: &str) {
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = app.emit_to(
-            "inline",
+        let _ = app.emit(
             "inline-state",
             json!({ "state": state, "theme": theme }),
         );
+        let ah = app.clone();
+        let st_owned = state.to_string();
+        let th_owned = theme.to_string();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = ah.get_webview_window("inline") {
+                let js = format!(
+                    "window.__applyInlineState && window.__applyInlineState({:?}, {:?});",
+                    st_owned, th_owned
+                );
+                let _ = w.eval(&js);
+            }
+        });
     }
 }
 

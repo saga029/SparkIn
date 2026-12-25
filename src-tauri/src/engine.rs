@@ -318,16 +318,36 @@ pub async fn run_direct_gateway(
             return Err(format!("HTTP {}: {}", status.as_u16(), preview));
         }
         let parsed: Value = serde_json::from_str(&text).map_err(|_| "非 JSON 响应".to_string())?;
-        parsed
+        let parts_opt = parsed
             .get("candidates")
             .and_then(|c| c.get(0))
             .and_then(|c| c.get("content"))
             .and_then(|c| c.get("parts"))
-            .and_then(|p| p.get(0))
-            .and_then(|p| p.get("text"))
-            .and_then(|s| s.as_str())
-            .unwrap_or("")
-            .to_string()
+            .and_then(|p| p.as_array());
+        if let Some(parts) = parts_opt {
+            // Skip internal reasoning blocks (`"thought": true`) emitted by Gemini thinking models
+            let mut answer_chunks: Vec<&str> = Vec::new();
+            let mut fallback_chunks: Vec<&str> = Vec::new();
+            for part in parts {
+                let is_thought = part.get("thought").and_then(|b| b.as_bool()).unwrap_or(false);
+                if let Some(t) = part.get("text").and_then(|s| s.as_str()) {
+                    if !t.trim().is_empty() {
+                        if is_thought {
+                            fallback_chunks.push(t);
+                        } else {
+                            answer_chunks.push(t);
+                        }
+                    }
+                }
+            }
+            if !answer_chunks.is_empty() {
+                answer_chunks.join("\n")
+            } else {
+                fallback_chunks.join("\n")
+            }
+        } else {
+            String::new()
+        }
     } else {
         // Default: OpenAI-Compatible Chat Completions
         let url = if base.ends_with("/chat/completions") {
