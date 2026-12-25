@@ -89,6 +89,7 @@ pub fn start_inline_overlay(app: &AppHandle, store: Arc<RuntimeStore>) {
             .resizable(false)
             .decorations(false)
             .transparent(true)
+            .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .focused(false)

@@ -33,7 +33,11 @@
     transform-origin: 12px 12px;
     animation: spinSingle 0.72s linear infinite;
   }
-  .hidden { display: none; }
+  .hidden {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+  }
 </style>
 </head>
 <body>

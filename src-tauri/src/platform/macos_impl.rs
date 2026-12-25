@@ -465,6 +465,15 @@ pub fn setup_inline_window(app: &AppHandle, inline_win: &WebviewWindow, store: A
             autoreleasepool(|| {
                 let ns_win = ns_win_raw as *mut Object;
                 if !ns_win.is_null() {
+                    // Disable macOS WindowServer alpha-contour shadow caching so `#icon-idle`'s
+                    // 3-star silhouette shadow never ghosts behind the rotating `#icon-spinner` arc!
+                    let _: () = msg_send![ns_win, setOpaque: NO];
+                    let clear_color: *mut Object = msg_send![class!(NSColor), clearColor];
+                    if !clear_color.is_null() {
+                        let _: () = msg_send![ns_win, setBackgroundColor: clear_color];
+                    }
+                    let _: () = msg_send![ns_win, setHasShadow: NO];
+                    let _: () = msg_send![ns_win, invalidateShadow];
                     let _: () = msg_send![ns_win, setHidesOnDeactivate: NO];
                     let behavior: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
                     let _: () = msg_send![ns_win, setCollectionBehavior: behavior];
