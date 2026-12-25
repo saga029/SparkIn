@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<style>
+  /* Zero background fill, zero hover highlight box, zero tooltip, single smooth loader */
+  * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    background: transparent !important;
+    overflow: hidden;
+  }
+  .slot {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent !important;
+  }
+  svg {
+    width: 16px;
+    height: 16px;
+    overflow: visible;
+  }
+  @keyframes spinSingle {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+  .spinning {
+    transform-origin: 12px 12px;
+    animation: spinSingle 0.72s linear infinite;
+  }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="slot" onmousedown="onSlotMouseDown(event)" onclick="onNativeFallbackClick()" oncontextmenu="onSlotContextMenu(event)">
+    <svg viewBox="0 0 24 24">
+      <defs>
+        <linearGradient id="grad-violet" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#9B7BFC" />
+          <stop offset="100%" stop-color="#6C76F6" />
+        </linearGradient>
+        <linearGradient id="grad-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#38BDF8" />
+          <stop offset="100%" stop-color="#3B82F6" />
+        </linearGradient>
+        <linearGradient id="grad-slate" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#94A3B8" />
+          <stop offset="100%" stop-color="#94A3B8" />
+        </linearGradient>
+        <linearGradient id="grad-warn" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#FBBF24" />
+          <stop offset="100%" stop-color="#F59E0B" />
+        </linearGradient>
+      </defs>
+
+      <!-- 1. Idle Sparkles -->
+      <path id="icon-idle" fill="url(#grad-violet)"
+        d="M 10.5 2.2 Q 10.5 9.8 18.1 9.8 Q 10.5 9.8 10.5 17.4 Q 10.5 9.8 2.9 9.8 Q 10.5 9.8 10.5 2.2 Z M 18.6 13.6 Q 18.6 17.2 22.2 17.2 Q 18.6 17.2 18.6 20.8 Q 18.6 17.2 15.0 17.2 Q 18.6 17.2 18.6 13.6 Z M 18.5 2.6 Q 18.5 5.0 20.9 5.0 Q 18.5 5.0 18.5 7.4 Q 18.5 5.0 16.1 5.0 Q 18.5 5.0 18.5 2.6 Z" />
+
+      <!-- 2. Single Rotating Arc Loader (strictly ONE loading element) -->
+      <path id="icon-spinner" class="hidden spinning" fill="none" stroke="url(#grad-violet)"
+        stroke-width="2.4" stroke-linecap="round"
+        d="M 12 3.5 A 8.5 8.5 0 1 1 3.5 12" />
+
+      <!-- 3. Completion OK Checkmark (keeps exact same base theme color!) -->
+      <path id="icon-check" class="hidden" fill="none" stroke="url(#grad-violet)"
+        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+        d="M 5 12.5 L 9.8 17.2 L 19.2 6.8" />
+    </svg>
+  </div>
+
+  <script>
+    let currentTheme = 'violet';
+    let currentState = 'idle';
+
+    function paint() {
+      const gradUrl = currentState === 'warn'
+        ? 'url(#grad-warn)'
+        : `url(#grad-${currentTheme || 'violet'})`;
+
+      const idle = document.getElementById('icon-idle');
+      const spin = document.getElementById('icon-spinner');
+      const chk  = document.getElementById('icon-check');
+
+      idle.setAttribute('fill', gradUrl);
+      spin.setAttribute('stroke', `url(#grad-${currentTheme || 'violet'})`);
+      chk.setAttribute('stroke', `url(#grad-${currentTheme || 'violet'})`);
+
+      idle.classList.toggle('hidden', currentState === 'running' || currentState === 'success');
+      spin.classList.toggle('hidden', currentState !== 'running');
+      chk.classList.toggle('hidden', currentState !== 'success');
+    }
+
+    let lastTriggerTs = 0;
+    function fireTriggerOnce() {
+      const now = Date.now();
+      if (now - lastTriggerTs < 350) return;
+      lastTriggerTs = now;
+      if (window.__TAURI__ && window.__TAURI__.event) {
+        window.__TAURI__.event.emit('trigger-enhance');
+      }
+    }
+    function onSlotMouseDown(e) {
+      if (e && e.button === 0) {
+        fireTriggerOnce();
+      } else if (e && e.button === 2) {
+        e.preventDefault();
+        if (window.__TAURI__ && window.__TAURI__.event) {
+          window.__TAURI__.event.emit('restore-original');
+        }
+      }
+    }
+    function onNativeFallbackClick() {
+      fireTriggerOnce();
+    }
+    function onSlotContextMenu(e) {
+      if (e) e.preventDefault();
+    }
+
+    if (window.__TAURI__ && window.__TAURI__.event) {
+      window.__TAURI__.event.listen('inline-state', (ev) => {
+        const p = ev.payload || {};
+        if (p.theme) currentTheme = p.theme;
+        if (p.state) currentState = p.state;
+        paint();
+      });
+      window.__TAURI__.event.listen('inline-theme', (ev) => {
+        currentTheme = ev.payload || 'violet';
+        paint();
+      });
+    }
+  </script>
+</body>
+</html>

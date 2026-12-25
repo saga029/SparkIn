@@ -1,0 +1,52 @@
+# Rust & Tauri build outputs
+/src-tauri/target/
+*.exe
+*.dll
+*.pdb
+*.dmg
+*.app/
+*.msi
+*.deb
+*.rpm
+*.AppImage
+
+# Runtime user configuration, databases & logs (may contain API keys)
+config.json
+*.config.json
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+logs/
+*.log
+
+# Code signing certificates, private keys & keychains
+signing/
+*.p12
+*.pfx
+*.key
+*.pem
+*.crt
+*.cer
+*.der
+*.csr
+*.keychain
+*.keychain-db
+.keychain*
+.env
+.env.*
+
+# Node / frontend tooling (if used locally)
+node_modules/
+
+# OS & Editor metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*~

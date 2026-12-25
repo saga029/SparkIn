@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SparkIn 星嵌</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg-app: #F8FAFC;
+    --bg-side: #F2F4F7;
+    --bg-card: #FFFFFF;
+    --border: #E5E7EB;
+    --text-1: #1F2329;
+    --text-2: #4E5969;
+    --text-3: #86909C;
+    --brand: #7C3AED;
+    --brand-hover: #6D28D9;
+    --brand-soft: rgba(124, 58, 237, 0.10);
+    --ok: #10B981;
+    --warn: #D97706;
+    --err: #DC2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg-app: #111318;
+      --bg-side: #161920;
+      --bg-card: #1C2029;
+      --border: #2A2F3D;
+      --text-1: #EFF1F5;
+      --text-2: #C9CDD4;
+      --text-3: #86909C;
+      --brand: #8B5CF6;
+      --brand-hover: #7C3AED;
+      --brand-soft: rgba(139, 92, 246, 0.16);
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(134, 144, 156, 0.28); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(134, 144, 156, 0.48); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    background: var(--bg-app);
+    color: var(--text-1);
+    height: 100vh;
+    display: flex;
+    overflow: hidden;
+    font-size: 13px;
+  }
+  .sidebar {
+    width: 164px;
+    background: var(--bg-side);
+    border-right: 1px solid var(--border);
+    padding: 18px 10px 14px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    user-select: none;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 18px;
+  }
+  .brand svg { width: 20px; height: 20px; flex-shrink: 0; }
+  .brand-title { font-size: 14px; font-weight: 600; }
+  .nav-list { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .nav-item {
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    color: var(--text-2);
+    font-size: 13px;
+    transition: background 0.12s, color 0.12s;
+  }
+  .nav-item:hover { background: rgba(124, 58, 237, 0.06); }
+  .nav-item.active {
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-weight: 600;
+  }
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    flex-shrink: 0;
+  }
+  .dot.off { background: var(--err); }
+
+  .main {
+    flex: 1;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 18px 22px 20px;
+  }
+  .page { display: none; }
+  .page.active { display: block; }
+  .page.flex-page.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .page-h1 { font-size: 15.5px; font-weight: 600; margin-bottom: 13px; flex-shrink: 0; }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 13px 15px;
+    margin-bottom: 11px;
+    flex-shrink: 0;
+  }
+  .card.flex-card {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 220px;
+    margin-bottom: 0;
+    flex-shrink: 1;
+  }
+  .card-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 9px;
+    gap: 8px;
+  }
+  .card-title { font-size: 13px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 14px; margin: 6px 0; flex-wrap: wrap; }
+  label.opt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; color: var(--text-2); }
+  input[type="text"], input[type="password"], input[type="number"], select {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-app);
+    color: var(--text-1);
+    font-size: 12.5px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--brand); }
+  .field-lbl { font-size: 11.5px; color: var(--text-3); margin: 8px 0 4px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .input-group { display: flex; gap: 6px; align-items: center; }
+  .btn {
+    height: 29px;
+    padding: 0 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-2);
+    font-size: 12px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .btn:hover { border-color: var(--brand); color: var(--brand); }
+  .btn.primary {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #FFF;
+  }
+  .btn.primary:hover { background: var(--brand-hover); color: #FFF; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .preset-bar { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip {
+    height: 23px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg-app);
+    color: var(--text-2);
+    font-size: 11.2px;
+    cursor: pointer;
+  }
+  .chip:hover, .chip.active { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+
+  /* Adaptive Supported Applications List */
+  .app-scroll {
+    flex: 1;
+    min-height: 150px;
+    overflow-y: auto;
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-app);
+  }
+  .app-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-row:last-child { border-bottom: none; }
+  .app-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    flex: 1;
+    min-width: 0;
+  }
+  .app-name { font-weight: 500; font-size: 12.8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-cat { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+  .run-badge {
+    font-size: 10.5px;
+    color: var(--ok);
+    background: rgba(16, 185, 129, 0.12);
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .inst-badge {
+    font-size: 10.5px;
+    color: var(--brand);
+    background: var(--brand-soft);
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .uninst-badge {
+    font-size: 10.5px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .custom-badge {
+    font-size: 10.5px;
+    color: var(--brand);
+    white-space: nowrap;
+  }
+  .app-style-sel {
+    width: auto;
+    height: 25px;
+    padding: 0 6px;
+    font-size: 11.4px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .app-style-sel.pinned {
+    border-color: var(--brand);
+    color: var(--brand);
+    background: var(--brand-soft);
+  }
+
+  .tpl-item {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    cursor: pointer;
+    background: var(--bg-app);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tpl-item.active {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+  }
+  .tpl-name { font-weight: 500; font-size: 12.8px; }
+  .tpl-chk { width: 15px; height: 15px; color: var(--brand); opacity: 0; }
+  .tpl-item.active .tpl-chk { opacity: 1; }
+
+  .sandbox-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-app);
+    padding: 9px 11px;
+  }
+  .sandbox-box textarea {
+    width: 100%;
+    min-height: 70px;
+    max-height: 135px;
+    border: none;
+    background: transparent;
+    color: var(--text-1);
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.55;
+    resize: vertical;
+    outline: none;
+  }
+  .sandbox-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    padding-top: 7px;
+    margin-top: 4px;
+  }
+  .kv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 0;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--border);
+  }
+  .kv-row:last-child { border-bottom: none; }
+  .kbd-tag {
+    font-family: "Segoe UI", Consolas, sans-serif;
+    font-size: 11.5px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: var(--bg-app);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+  }
+  .log-line {
+    font-family: Consolas, Menlo, monospace;
+    font-size: 11.2px;
+    padding: 5px 0;
+    border-bottom: 1px dashed var(--border);
+    color: var(--text-2);
+  }
+  .log-line.err { color: var(--err); }
+  .status-msg { font-size: 11.5px; margin-top: 6px; min-height: 16px; }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24">
+        <path fill="#7C3AED" d="M 10.5 2.2 Q 10.5 9.8 18.1 9.8 Q 10.5 9.8 10.5 17.4 Q 10.5 9.8 2.9 9.8 Q 10.5 9.8 10.5 2.2 Z M 18.6 13.6 Q 18.6 17.2 22.2 17.2 Q 18.6 17.2 18.6 20.8 Q 18.6 17.2 15.0 17.2 Q 18.6 17.2 18.6 13.6 Z"/>
+      </svg>
+      <div class="brand-title">SparkIn 星嵌</div>
+    </div>
+
+    <nav class="nav-list">
+      <div class="nav-item active" onclick="switchTab(0)">引擎通道</div>
+      <div class="nav-item" onclick="switchTab(1)">应用定位</div>
+      <div class="nav-item" onclick="switchTab(2)">润色风格</div>
+      <div class="nav-item" onclick="switchTab(3)">通用设置</div>
+    </nav>
+
+    <div class="status-pill">
+      <span class="dot" id="mini-dot"></span>
+      <span id="mini-status">独立直连</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- Page 0: Standalone Engine -->
+    <section class="page active" id="page-0">
+      <div class="page-h1">引擎通道</div>
+
+      <div class="card">
+        <div class="card-hdr" style="margin-bottom:4px;">
+          <span class="card-title">运行模式</span>
+          <div class="row" style="margin:0;">
+            <label class="opt"><input type="radio" name="chMode" value="direct" onchange="patchCfg({channelMode:'direct'})" /> 独立直连</label>
+            <label class="opt"><input type="radio" name="chMode" value="mcp" onchange="patchCfg({channelMode:'mcp'})" /> MCP 兼容</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr">
+          <span class="card-title">模型连接</span>
+          <div class="preset-bar">
+            <button class="chip" onclick="applyPreset('openai','http://127.0.0.1:8000/v1','gpt-4o-mini')">本地网关</button>
+            <button class="chip" onclick="applyPreset('openai','http://127.0.0.1:11434/v1','qwen2.5:7b')">Ollama</button>
+            <button class="chip" onclick="applyPreset('openai','https://api.deepseek.com/v1','deepseek-chat')">DeepSeek</button>
+            <button class="chip" onclick="applyPreset('openai','https://api.openai.com/v1','gpt-4o-mini')">OpenAI</button>
+            <button class="chip" onclick="applyPreset('anthropic','https://api.anthropic.com/v1','claude-3-5-haiku-latest')">Anthropic</button>
+            <button class="chip" onclick="applyPreset('gemini','https://generativelanguage.googleapis.com/v1beta','gemini-2.0-flash')">Gemini</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <div class="field-lbl">接口协议</div>
+            <select id="sel-protocol">
+              <option value="openai">OpenAI 兼容 (/chat/completions)</option>
+              <option value="anthropic">Anthropic (/messages)</option>
+              <option value="gemini">Google Gemini (:generateContent)</option>
+            </select>
+          </div>
+          <div>
+            <div class="field-lbl">接口地址</div>
+            <input type="text" id="inp-base-url" placeholder="https://api.openai.com/v1" />
+          </div>
+        </div>
+
+        <div class="field-lbl">API Key</div>
+        <div class="input-group">
+          <input type="password" id="inp-apikey" placeholder="直接填写 sk-...（本地免鉴权网关可留空）" />
+          <button class="btn" id="btn-toggle-key" onclick="toggleKeyVis()">显示</button>
+        </div>
+
+        <div class="field-lbl">模型名称</div>
+        <div class="input-group">
+          <input type="text" id="inp-model" list="model-datalist" placeholder="输入或点击右侧获取" />
+          <datalist id="model-datalist"></datalist>
+          <button class="btn" id="btn-fetch-models" onclick="onFetchModels()">获取列表</button>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <div class="field-lbl">采样温度 (0~2)</div>
+            <input type="number" id="inp-temp" step="0.1" min="0" max="2" value="0.4" />
+          </div>
+          <div>
+            <div class="field-lbl">超时时间 (秒)</div>
+            <input type="number" id="inp-timeout" step="5" min="5" max="600" value="60" />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:11px;">
+          <button class="btn primary" onclick="onSaveDirect()">保存配置</button>
+          <button class="btn" id="btn-test-direct" onclick="onTestDirect()">测试连接</button>
+        </div>
+        <div class="status-msg" id="direct-ping-msg"></div>
+      </div>
+
+      <div class="card" id="mcp-card" style="display:none;">
+        <div class="card-hdr">
+          <span class="card-title">外部 MCP 状态</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn" id="btn-sync-mcp" onclick="onSyncMcp()">同步版本</button>
+            <button class="btn" onclick="onRefreshHealth()">刷新</button>
+          </div>
+        </div>
+        <div id="mcp-status-line" style="font-size:12.5px;color:var(--text-2);"></div>
+        <div id="mcp-ver-line" style="font-size:11.5px;color:var(--text-3);margin-top:4px;"></div>
+      </div>
+    </section>
+
+    <!-- Page 1: Supported Apps & Alignment -->
+    <section class="page flex-page" id="page-1">
+      <div class="page-h1">应用定位</div>
+
+      <div class="card">
+        <div class="card-title">输入框图标</div>
+        <div class="row" style="margin-top:8px;">
+          <label class="opt"><input type="checkbox" id="chk-show-icon" onchange="patchCfg({iconOnlyVisible:this.checked})" /> 显示内嵌图标</label>
+          <label class="opt"><input type="checkbox" id="chk-auto-snap" onchange="patchCfg({autoSnapUia:this.checked})" /> 自动对齐工具栏</label>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="field-lbl">显示时机</div>
+            <div class="row" style="margin:4px 0 0;">
+              <label class="opt"><input type="radio" name="timing" value="always" onchange="patchCfg({showOnlyWhenHasDraft:false})" /> 始终显示</label>
+              <label class="opt"><input type="radio" name="timing" value="draft" onchange="patchCfg({showOnlyWhenHasDraft:true})" /> 输入后显示</label>
+            </div>
+          </div>
+          <div>
+            <div class="field-lbl">图标配色</div>
+            <div class="row" style="margin:4px 0 0;">
+              <label class="opt"><input type="radio" name="theme" value="violet" onchange="patchCfg({iconColorTheme:'violet'})" /> 紫靛</label>
+              <label class="opt"><input type="radio" name="theme" value="cyan" onchange="patchCfg({iconColorTheme:'cyan'})" /> 青蓝</label>
+              <label class="opt"><input type="radio" name="theme" value="slate" onchange="patchCfg({iconColorTheme:'slate'})" /> 银灰</label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card flex-card">
+        <div class="card-hdr">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="card-title">支持应用</span>
+            <div class="preset-bar">
+              <button class="chip active" data-flt="all" onclick="setAppFilter('all')">全部</button>
+              <button class="chip" data-flt="installed" onclick="setAppFilter('installed')">本机已装</button>
+              <button class="chip" data-flt="enabled" onclick="setAppFilter('enabled')">已勾选</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn" id="btn-rescan-apps" onclick="onRescanApps()">重新检测</button>
+            <button class="btn" onclick="onResetAlign(null)">重置位置</button>
+          </div>
+        </div>
+
+        <div class="input-group" style="flex-shrink:0;">
+          <input type="text" id="inp-search-app" placeholder="搜索支持的应用名称或自定义进程名" oninput="refreshAppsList()" />
+          <button class="btn" id="btn-quick-add" style="display:none;" onclick="onQuickAddTyped()">添加</button>
+        </div>
+
+        <div class="app-scroll" id="apps-list"></div>
+      </div>
+    </section>
+
+    <!-- Page 2: Styles, Custom Instruction & Sandbox -->
+    <section class="page" id="page-2">
+      <div class="page-h1">润色风格</div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:9px;">AI 提示词风格</div>
+        <div id="tpl-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr" style="margin-bottom:8px;">
+          <span class="card-title">IM 消息情景润色</span>
+          <label class="opt" style="font-size:12px;">
+            <input type="checkbox" id="chk-im-auto" onchange="patchCfg({imAutoScene:this.checked})" /> 微信/飞书等自动启用
+          </label>
+        </div>
+        <div class="preset-bar" id="im-tone-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">全局补充指令</div>
+        <div class="input-group">
+          <input type="text" id="inp-custom-inst" placeholder="选填，如：统一输出中文，保留全部变量与文件路径" />
+          <button class="btn" onclick="onSaveCustomInst()">保存</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hdr" style="margin-bottom:8px;">
+          <span class="card-title">效果测试</span>
+          <div class="preset-bar">
+            <button class="chip active" id="sb-mode-ai" onclick="setSandboxScene('ai')">AI 提示词</button>
+            <button class="chip" id="sb-mode-im" onclick="setSandboxScene('im')">IM 聊天消息</button>
+          </div>
+        </div>
+        <div id="sb-im-rcpt-row" style="display:none;margin-bottom:7px;">
+          <input type="text" id="inp-sb-rcpt" value="李明  产品部" placeholder="模拟聊天对象备注（如：张总 / 李明 产品部 / 项目协作群）" />
+        </div>
+        <div class="sandbox-box">
+          <textarea id="txt-sandbox">帮我检查一下这段登录接口代码有没有并发问题和SQL注入</textarea>
+          <div class="sandbox-bar">
+            <span id="sandbox-meta" style="font-size:11.5px;color:var(--text-3);"></span>
+            <div style="display:flex;gap:7px;">
+              <button class="btn" id="btn-sandbox-undo" style="display:none;" onclick="onSandboxUndo()">恢复原文</button>
+              <button class="btn primary" id="btn-sandbox-run" onclick="onSandboxRun()">润色测试</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Page 3: General -->
+    <section class="page flex-page" id="page-3">
+      <div class="page-h1">通用设置</div>
+
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">快捷键</div>
+        <div class="kv-row">
+          <span>输入框增强</span>
+          <span class="kbd-tag">Alt + E</span>
+        </div>
+        <div class="kv-row">
+          <span>全局增强</span>
+          <span class="kbd-tag">Ctrl + Alt + E</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="opt"><input type="checkbox" id="chk-startup" onchange="onToggleStartup(this.checked)" /> 开机自动启动</label>
+      </div>
+
+      <div class="card flex-card">
+        <div class="card-hdr">
+          <span class="card-title">最近记录</span>
+          <button class="btn" onclick="invoke('open_log_folder')">日志目录</button>
+        </div>
+        <div id="logs-list" style="flex:1;overflow-y:auto;"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const invoke = window.__TAURI__.core.invoke;
+    const listen = window.__TAURI__.event.listen;
+    let snapCache = null;
+    let sandboxBackup = '';
+    let sandboxScene = 'ai';
+    let appFilter = 'all';
+
+    function cleanName(n) {
+      return String(n || '').replace(/^[⚡💻📋✨🎯⚙️🚀🔄➕\s]+/, '').replace(/\s*\(默认\)\s*/, '').trim();
+    }
+
+    function switchTab(idx) {
+      document.querySelectorAll('.nav-item').forEach((el, i) => el.classList.toggle('active', i === idx));
+      document.querySelectorAll('.page').forEach((el, i) => el.classList.toggle('active', i === idx));
+      if (idx === 1) refreshAppsList();
+    }
+
+    function toggleKeyVis() {
+      const inp = document.getElementById('inp-apikey');
+      const btn = document.getElementById('btn-toggle-key');
+      if (inp.type === 'password') {
+        inp.type = 'text';
+        btn.textContent = '隐藏';
+      } else {
+        inp.type = 'password';
+        btn.textContent = '显示';
+      }
+    }
+
+    function applyPreset(proto, url, model) {
+      document.getElementById('sel-protocol').value = proto;
+      document.getElementById('inp-base-url').value = url;
+      if (model) document.getElementById('inp-model').value = model;
+    }
+
+    async function loadSnap(syncInputs = true) {
+      snapCache = await invoke('get_snapshot');
+      renderSnap(snapCache, syncInputs);
+      await refreshAppsList();
+    }
+
+    function renderSnap(s, syncInputs) {
+      const isMcp = s.config.channelMode === 'mcp';
+      document.getElementById('mini-dot').classList.toggle('off', !s.engineOnline);
+      document.getElementById('mini-status').textContent = !s.engineOnline
+        ? '未就绪'
+        : (isMcp ? (s.mcpConnected ? 'MCP 已连' : '直连兜底') : '独立直连');
+
+      document.querySelectorAll('input[name="chMode"]').forEach(r => {
+        r.checked = (r.value === (isMcp ? 'mcp' : 'direct'));
+      });
+      document.getElementById('mcp-card').style.display = isMcp ? 'block' : 'none';
+
+      if (syncInputs) {
+        document.getElementById('sel-protocol').value = s.config.directFallback.protocol || 'openai';
+        document.getElementById('inp-base-url').value = s.config.directFallback.baseUrl || '';
+        document.getElementById('inp-model').value = s.config.directFallback.model || '';
+        document.getElementById('inp-apikey').value = s.config.directFallback.apiKey || '';
+        document.getElementById('inp-temp').value = (s.config.directFallback.temperature ?? 0.4);
+        document.getElementById('inp-timeout').value = (s.config.directFallback.timeoutSecs ?? 60);
+        document.getElementById('inp-custom-inst').value = s.config.customInstruction || '';
+      }
+
+      document.getElementById('mcp-status-line').textContent = s.mcpConnected ? '外部 MCP 已连接' : '外部 MCP 未连接（已自动由内置直连接管）';
+      const verEl = document.getElementById('mcp-ver-line');
+      verEl.textContent = (s.desktopVersion || s.mcpVersion)
+        ? `桌面端 ${s.desktopVersion || '-'} / MCP ${s.mcpVersion || '-'}`
+        : '';
+
+      document.getElementById('chk-show-icon').checked = Boolean(s.config.iconOnlyVisible);
+      document.getElementById('chk-auto-snap').checked = Boolean(s.config.autoSnapUia);
+      document.querySelectorAll('input[name="timing"]').forEach(r => {
+        r.checked = (r.value === (s.config.showOnlyWhenHasDraft ? 'draft' : 'always'));
+      });
+      document.querySelectorAll('input[name="theme"]').forEach(r => {
+        r.checked = (r.value === (s.config.iconColorTheme || 'violet'));
+      });
+
+      document.getElementById('chk-im-auto').checked = (s.config.imAutoScene !== false);
+      const imHost = document.getElementById('im-tone-list');
+      imHost.innerHTML = '';
+      (s.imTones || []).forEach(t => {
+        const active = (t.id || '').toLowerCase() === (s.config.imToneId || 'im-smart').toLowerCase();
+        const btn = document.createElement('button');
+        btn.className = 'chip' + (active ? ' active' : '');
+        btn.style.height = '27px';
+        btn.style.padding = '0 11px';
+        btn.style.fontSize = '12px';
+        btn.title = t.description || '';
+        btn.textContent = cleanName(t.name);
+        btn.onclick = () => patchCfg({ imToneId: t.id });
+        imHost.appendChild(btn);
+      });
+
+      const tplHost = document.getElementById('tpl-list');
+      tplHost.innerHTML = '';
+      (s.templates || []).forEach(t => {
+        const active = t.id.toLowerCase() === (s.config.templateId || '').toLowerCase();
+        const div = document.createElement('div');
+        div.className = 'tpl-item' + (active ? ' active' : '');
+        div.innerHTML = `
+          <div class="tpl-name">${escapeHtml(cleanName(t.name))}</div>
+          <svg class="tpl-chk" viewBox="0 0 16 16" fill="none">
+            <path d="M 3.2 8.3 L 6.5 11.6 L 12.8 4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        `;
+        div.onclick = () => patchCfg({ templateId: t.id });
+        tplHost.appendChild(div);
+      });
+
+      document.getElementById('chk-startup').checked = Boolean(s.startupEnabled);
+
+      const logHost = document.getElementById('logs-list');
+      logHost.innerHTML = '';
+      if (!s.recentLogs || !s.recentLogs.length) {
+        logHost.innerHTML = '<div style="color:var(--text-3);font-size:12px;">暂无记录</div>';
+      } else {
+        s.recentLogs.forEach(l => {
+          const d = document.createElement('div');
+          d.className = 'log-line' + (l.ok ? '' : ' err');
+          d.textContent = l.ok
+            ? `[${l.time}] ${l.channel} · ${l.inChars} → ${l.outChars} 字 · ${l.ms}ms`
+            : `[${l.time}] ${l.channel} · ${l.error}`;
+          logHost.appendChild(d);
+        });
+      }
+    }
+
+    function setAppFilter(flt) {
+      appFilter = flt;
+      document.querySelectorAll('[data-flt]').forEach(el => {
+        el.classList.toggle('active', el.dataset.flt === flt);
+      });
+      refreshAppsList();
+    }
+
+    async function refreshAppsList() {
+      const kw = (document.getElementById('inp-search-app').value || '').trim();
+      const rows = await invoke('query_local_apps', { keyword: kw, filter: appFilter });
+      renderAppsRows(rows, kw);
+    }
+
+    async function onRescanApps() {
+      const btn = document.getElementById('btn-rescan-apps');
+      btn.disabled = true;
+      btn.textContent = '检测中…';
+      try {
+        const kw = (document.getElementById('inp-search-app').value || '').trim();
+        const rows = await invoke('scan_local_apps', { keyword: kw, filter: appFilter });
+        snapCache = await invoke('get_snapshot');
+        renderAppsRows(rows, kw);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '重新检测';
+      }
+    }
+
+    function recommendAutoStyleForApp(item) {
+      const cfg = (snapCache && snapCache.config) || {};
+      if (cfg.imAutoScene !== false && item.category === '办公协作') {
+        return cfg.imToneId || 'im-smart';
+      }
+      if (cfg.autoStyleByApp !== false) {
+        if (item.category === 'AI 编程') return 'wb-coding-deep';
+        if (item.category === '知识笔记') return 'wb-step-plan';
+      }
+      return cfg.templateId || 'wb-agent-concise';
+    }
+
+    function findStyleLabel(id) {
+      const s = snapCache || {};
+      const all = [].concat(s.templates || [], s.imTones || []);
+      const hit = all.find(x => String(x.id || '').toLowerCase() === String(id || '').toLowerCase());
+      return hit ? cleanName(hit.name) : id;
+    }
+
+    function renderAppsRows(rows, kw) {
+      const host = document.getElementById('apps-list');
+      host.innerHTML = '';
+      const quickAddBtn = document.getElementById('btn-quick-add');
+      const exactMatch = rows.some(r =>
+        r.primaryProc.toLowerCase() === kw.toLowerCase() ||
+        r.displayName.toLowerCase() === kw.toLowerCase()
+      );
+      quickAddBtn.style.display = (kw && !exactMatch) ? 'inline-flex' : 'none';
+
+      if (!rows.length) {
+        host.innerHTML = '<div style="padding:18px;color:var(--text-3);font-size:12px;text-align:center;">未匹配到应用，可点击右侧「添加」加入自定义进程名</div>';
+        return;
+      }
+
+      const offsets = (snapCache && snapCache.config && snapCache.config.appOffsets) || {};
+      const appTpls = (snapCache && snapCache.config && snapCache.config.appTemplates) || {};
+      const aiTpls = (snapCache && snapCache.templates) || [];
+      const imTpls = (snapCache && snapCache.imTones) || [];
+
+      rows.forEach(item => {
+        const off = offsets[item.primaryProc.toLowerCase()];
+        const isCustomOff = off && off.customDragged;
+        const pinnedTpl = appTpls[item.appId.toLowerCase()] || '';
+        const effectiveId = (pinnedTpl && pinnedTpl !== 'auto') ? pinnedTpl : recommendAutoStyleForApp(item);
+        const isImApp = item.category === '办公协作' || effectiveId.startsWith('im-');
+
+        const stateTag = item.isRunning
+          ? '<span class="run-badge">运行中</span>'
+          : (item.isInstalled
+              ? '<span class="inst-badge">本机已装</span>'
+              : '<span class="uninst-badge">未安装</span>');
+        const div = document.createElement('div');
+        div.className = 'app-row';
+        if (!item.isInstalled && !item.isEnabled) {
+          div.style.opacity = '0.72';
+        }
+
+        let selHtml = '';
+        if (item.isEnabled) {
+          const list = isImApp ? imTpls : aiTpls;
+          const opts = list.map(t =>
+            `<option value="${escapeHtml(t.id)}" ${effectiveId === t.id ? 'selected' : ''}>${escapeHtml(cleanName(t.name))}</option>`
+          ).join('');
+          selHtml = `
+            <select class="app-style-sel" data-appsel="1">
+              ${opts}
+            </select>
+          `;
+        }
+
+        div.innerHTML = `
+          <label class="app-left">
+            <input type="checkbox" ${item.isEnabled ? 'checked' : ''} />
+            <span class="app-name">${escapeHtml(item.displayName)}</span>
+            <span class="app-cat">${escapeHtml(item.category)}</span>
+            ${stateTag}
+            ${isCustomOff ? '<span class="custom-badge">已微调</span>' : ''}
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${selHtml}
+            ${(item.isEnabled && isCustomOff) ? '<button class="btn" style="height:25px;padding:0 8px;font-size:11px;" data-rst="1">重置</button>' : ''}
+          </div>
+        `;
+        const chk = div.querySelector('input[type="checkbox"]');
+        chk.onchange = async () => {
+          const curKw = (document.getElementById('inp-search-app').value || '').trim();
+          const nextRows = await invoke('toggle_local_app', {
+            procName: item.appId,
+            enabled: chk.checked,
+            keyword: curKw,
+            filter: appFilter
+          });
+          snapCache = await invoke('get_snapshot');
+          renderAppsRows(nextRows, curKw);
+        };
+        const selEl = div.querySelector('[data-appsel]');
+        if (selEl) {
+          selEl.onchange = async () => {
+            snapCache = await invoke('set_app_template', {
+              appId: item.appId,
+              templateId: selEl.value
+            });
+            await refreshAppsList();
+          };
+        }
+        const rstBtn = div.querySelector('[data-rst]');
+        if (rstBtn) {
+          rstBtn.onclick = async () => {
+            await onResetAlign(item.primaryProc);
+            await refreshAppsList();
+          };
+        }
+        host.appendChild(div);
+      });
+    }
+
+    async function onQuickAddTyped() {
+      const inp = document.getElementById('inp-search-app');
+      const val = inp.value.trim();
+      if (!val) return;
+      await invoke('add_target_app', { procName: val });
+      inp.value = '';
+      await loadSnap(false);
+    }
+
+    async function patchCfg(patch) {
+      snapCache = await invoke('update_config', { patch });
+      renderSnap(snapCache, false);
+    }
+
+    async function onSaveCustomInst() {
+      await patchCfg({ customInstruction: document.getElementById('inp-custom-inst').value });
+    }
+
+    async function onSaveDirect() {
+      const msg = document.getElementById('direct-ping-msg');
+      await patchCfg({
+        directEnabled: true,
+        directProtocol: document.getElementById('sel-protocol').value,
+        directBaseUrl: document.getElementById('inp-base-url').value,
+        directModel: document.getElementById('inp-model').value,
+        directApiKey: document.getElementById('inp-apikey').value,
+        directTemperature: parseFloat(document.getElementById('inp-temp').value) || 0.4,
+        directTimeoutSecs: parseInt(document.getElementById('inp-timeout').value, 10) || 60
+      });
+      msg.style.color = 'var(--ok)';
+      msg.textContent = '配置已保存并生效';
+    }
+
+    async function onFetchModels() {
+      const btn = document.getElementById('btn-fetch-models');
+      const msg = document.getElementById('direct-ping-msg');
+      btn.disabled = true;
+      btn.textContent = '获取中…';
+      try {
+        const list = await invoke('fetch_gateway_models', {
+          protocol: document.getElementById('sel-protocol').value,
+          baseUrl: document.getElementById('inp-base-url').value,
+          apiKey: document.getElementById('inp-apikey').value
+        });
+        const dl = document.getElementById('model-datalist');
+        dl.innerHTML = '';
+        list.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m;
+          dl.appendChild(opt);
+        });
+        if (list.length && !document.getElementById('inp-model').value.trim()) {
+          document.getElementById('inp-model').value = list[0];
+        }
+        msg.style.color = 'var(--ok)';
+        msg.textContent = `已获取 ${list.length} 个模型，可在模型框下拉选择`;
+      } catch (e) {
+        msg.style.color = 'var(--err)';
+        msg.textContent = String(e);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '获取列表';
+      }
+    }
+
+    async function onTestDirect() {
+      const btn = document.getElementById('btn-test-direct');
+      const msg = document.getElementById('direct-ping-msg');
+      btn.disabled = true;
+      msg.style.color = 'var(--text-3)';
+      msg.textContent = '连接测试中…';
+      try {
+        await onSaveDirect();
+        const res = await invoke('test_direct_gateway', {
+          protocol: document.getElementById('sel-protocol').value,
+          baseUrl: document.getElementById('inp-base-url').value,
+          model: document.getElementById('inp-model').value,
+          apiKey: document.getElementById('inp-apikey').value,
+          temperature: parseFloat(document.getElementById('inp-temp').value) || 0.4,
+          timeoutSecs: parseInt(document.getElementById('inp-timeout').value, 10) || 30
+        });
+        msg.style.color = 'var(--ok)';
+        msg.textContent = `连接正常 (${res.elapsedMs}ms)`;
+      } catch (e) {
+        msg.style.color = 'var(--err)';
+        msg.textContent = '连接失败：' + e;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function onRefreshHealth() {
+      snapCache = await invoke('refresh_engine_health');
+      renderSnap(snapCache, false);
+    }
+
+    async function onSyncMcp() {
+      const btn = document.getElementById('btn-sync-mcp');
+      btn.disabled = true;
+      btn.textContent = '同步中…';
+      try {
+        await invoke('sync_upstream_mcp');
+        await loadSnap(false);
+      } catch (e) {
+        alert('同步失败：' + e);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '同步版本';
+      }
+    }
+
+    async function onResetAlign(proc) {
+      snapCache = await invoke('reset_app_alignment', { procName: proc });
+      renderSnap(snapCache, false);
+    }
+
+    async function onToggleStartup(enable) {
+      try {
+        const cur = await invoke('set_startup', { enable });
+        document.getElementById('chk-startup').checked = cur;
+      } catch (e) {
+        alert('设置失败：' + e);
+      }
+    }
+
+    function setSandboxScene(mode) {
+      sandboxScene = mode;
+      document.getElementById('sb-mode-ai').classList.toggle('active', mode === 'ai');
+      document.getElementById('sb-mode-im').classList.toggle('active', mode === 'im');
+      document.getElementById('sb-im-rcpt-row').style.display = mode === 'im' ? 'block' : 'none';
+      const ta = document.getElementById('txt-sandbox');
+      sandboxBackup = '';
+      document.getElementById('btn-sandbox-undo').style.display = 'none';
+      document.getElementById('sandbox-meta').textContent = '';
+      if (mode === 'im' && ta.value.includes('SQL注入')) {
+        ta.value = '周五发版的联调接口还没对齐 你催一下那边今天确认完 不然明天提测来不及了';
+      } else if (mode === 'ai' && ta.value.includes('联调接口')) {
+        ta.value = '帮我检查一下这段登录接口代码有没有并发问题和SQL注入';
+      }
+    }
+
+    async function onSandboxRun() {
+      const ta = document.getElementById('txt-sandbox');
+      const draft = ta.value.trim();
+      if (!draft) return;
+      const btn = document.getElementById('btn-sandbox-run');
+      const meta = document.getElementById('sandbox-meta');
+      btn.disabled = true;
+      btn.textContent = '润色中…';
+      meta.style.color = 'var(--text-3)';
+      meta.textContent = '';
+      try {
+        const isIm = sandboxScene === 'im';
+        const imTone = (snapCache && snapCache.config && snapCache.config.imToneId) || 'im-smart';
+        const rcpt = isIm ? (document.getElementById('inp-sb-rcpt').value || '') : null;
+        const res = await invoke('sandbox_enhance', {
+          draft,
+          templateId: isIm ? imTone : null,
+          recipientHint: rcpt
+        });
+        sandboxBackup = draft;
+        ta.value = res.output;
+        document.getElementById('btn-sandbox-undo').style.display = 'inline-flex';
+        meta.style.color = 'var(--ok)';
+        meta.textContent = `${res.elapsedMs}ms · ${res.channel}`;
+        await loadSnap(false);
+      } catch (e) {
+        meta.style.color = 'var(--err)';
+        meta.textContent = String(e);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '润色测试';
+      }
+    }
+
+    function onSandboxUndo() {
+      if (!sandboxBackup) return;
+      document.getElementById('txt-sandbox').value = sandboxBackup;
+      sandboxBackup = '';
+      document.getElementById('btn-sandbox-undo').style.display = 'none';
+      document.getElementById('sandbox-meta').textContent = '';
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    const params = new URLSearchParams(location.search);
+    if (params.has('tab')) switchTab(Number(params.get('tab')) || 0);
+
+    listen('store-updated', () => loadSnap(false));
+    listen('apps-db-updated', () => refreshAppsList());
+    listen('switch-tab', (ev) => switchTab(Number(ev.payload) || 0));
+    loadSnap(true);
+  </script>
+</body>
+</html>
