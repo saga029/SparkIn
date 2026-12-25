@@ -64,6 +64,8 @@ const SUPPORTED_CATALOG: &[CatalogDef] = &[
     CatalogDef { app_id: "webstorm", display_name: "WebStorm", category: "AI 编程", aliases: &["webstorm64", "webstorm"], sort_rank: 28 },
 
     // 2. Mainstream Native AI Desktop Clients & Agent Workspaces
+    CatalogDef { app_id: "grokbot", display_name: "Grok Bot", category: "AI 客户端", aliases: &["Grok Bot", "Grok"], sort_rank: 29 },
+    CatalogDef { app_id: "muse", display_name: "Muse", category: "AI 客户端", aliases: &["Muse"], sort_rank: 30 },
     CatalogDef { app_id: "claude", display_name: "Claude Desktop", category: "AI 客户端", aliases: &["Claude"], sort_rank: 31 },
     CatalogDef { app_id: "gemini", display_name: "Google Gemini", category: "AI 客户端", aliases: &["Gemini"], sort_rank: 32 },
     CatalogDef { app_id: "imacopilot", display_name: "ima.copilot", category: "AI 客户端", aliases: &["ima.copilot", "ima"], sort_rank: 33 },

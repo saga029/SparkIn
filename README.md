@@ -4,7 +4,7 @@
 
 ## 核心特性
 
-- **原位工具栏吸附交互**：自动识别主流 AI IDE（Antigravity、Cursor、Windsurf、Trae、VS Code、ChatGPT/Codex、OpenCode、Claude 等）与办公 IM（微信、企业微信、飞书、钉钉、Slack 等）输入框，在发送/工具栏行无焦点抢占地嵌入 `36×36` 透明矢量星芒图标。
+- **原位工具栏吸附交互**：自动识别主流 AI IDE 与客户端（Antigravity、Cursor、Windsurf、Trae、VS Code、ChatGPT/Codex、OpenCode、Claude、Grok Bot、Muse 等）及办公 IM（微信、企业微信、飞书、钉钉、Slack 等）输入框，在发送/工具栏行无焦点抢占地嵌入 `36×36` 透明矢量星芒图标。
 - **左键一键润色 · 右键一键还原**：支持鼠标点击星芒图标或快捷键（目标应用内 `Alt+E` / macOS `Option+E`，全局 `Ctrl+Alt+E` / macOS `Ctrl+Option+E`）原位替换写回；对效果不满意可右键星芒或托盘菜单一键恢复原始草稿。
 - **纯 Rust 多协议独立直连 + 可选 MCP 兼容**：内置 `reqwest + rustls` 原生客户端，支持 **OpenAI 兼容（`/chat/completions`）、Anthropic（`/messages`）、Google Gemini（`:generateContent`）** 及本地 Ollama / 私有网关，支持动态拉取 `/models` 列表；同时可选桥接外部 MCP 服务。
 - **AI 指令与 IM 聊天双场景自适应**：内置 5 套 Clean-Room 工程/日常 AI 提示词优化模板与 4 套职场/日常 IM 情景沟通语气，支持按应用自动匹配或单独固定风格。
